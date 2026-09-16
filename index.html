@@ -177,6 +177,30 @@
   }
   .quick-msgs button:disabled { opacity: 0.5; cursor: default; }
 
+  .custom-msg { display: flex; gap: 8px; margin-top: 12px; width: 100%; max-width: 340px; }
+  #customMsgInput {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--panel-border);
+    background: var(--panel);
+    color: var(--text);
+    font-size: 0.85rem;
+  }
+  #customMsgSend {
+    padding: 10px 16px;
+    border-radius: 999px;
+    border: none;
+    background: var(--red);
+    color: white;
+    font-weight: 700;
+    font-size: 0.85rem;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  #customMsgSend:disabled { opacity: 0.5; cursor: default; }
+
   #sosBtn {
     margin-top: 22px;
     width: 92px; height: 92px;
@@ -321,6 +345,11 @@
       <button id="msgUrgent" data-msg="urgent">🚨 Urgent</button>
       <button id="msgThink" data-msg="think">💭 Pense à toi</button>
       <button id="msgCall" data-msg="call">📞 Appelle-moi</button>
+    </div>
+
+    <div class="custom-msg">
+      <input type="text" id="customMsgInput" placeholder="Écris un message…" maxlength="200">
+      <button id="customMsgSend">Envoyer</button>
     </div>
 
     <button id="sosBtn">SOS</button>
@@ -807,6 +836,50 @@
 
   quickBtns.forEach(function(btn) {
     btn.addEventListener('click', function() { sendQuickMessage(btn.getAttribute('data-msg'), btn); });
+  });
+
+  // --- Message personnalisé (envoi unique, texte libre) ---
+  var customMsgInput = document.getElementById('customMsgInput');
+  var customMsgSend = document.getElementById('customMsgSend');
+
+  function sendCustomMessage() {
+    var text = customMsgInput.value.trim();
+    if (!text || !who || !isOnline || isRinging) return;
+    var targetTopic = who === 'hugo' ? TOPICS.lana : TOPICS.hugo;
+    var name = NAMES[who];
+
+    customMsgSend.disabled = true;
+    customMsgInput.disabled = true;
+    vibrate(100);
+
+    fetch('https://ntfy.sh/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        topic: targetTopic,
+        title: name + ' : 💬 nouveau message',
+        message: text,
+        priority: 4,
+        tags: ['speech_balloon']
+      })
+    }).then(function(res) {
+      if (!res.ok) throw new Error('bad status');
+      customMsgSend.textContent = 'Envoyé ✓';
+      customMsgInput.value = '';
+    }).catch(function() {
+      customMsgSend.textContent = 'Échec';
+    }).finally(function() {
+      setTimeout(function() {
+        customMsgSend.textContent = 'Envoyer';
+        customMsgSend.disabled = false;
+        customMsgInput.disabled = false;
+      }, 1500);
+    });
+  }
+
+  customMsgSend.addEventListener('click', sendCustomMessage);
+  customMsgInput.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') sendCustomMessage();
   });
 
   // --- Installer sur l'écran d'accueil ---
