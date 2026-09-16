@@ -202,7 +202,18 @@
     text-align: center;
   }
   .sos-confirm-card h2 { margin: 0 0 10px; font-size: 1.1rem; }
-  .sos-confirm-card p { margin: 0 0 20px; color: var(--text-dim); font-size: 0.9rem; line-height: 1.5; }
+  .sos-confirm-card p { margin: 0 0 16px; color: var(--text-dim); font-size: 0.9rem; line-height: 1.5; }
+  .sos-confirm-card label { display: block; text-align: left; font-size: 0.8rem; color: var(--text-dim); margin-bottom: 6px; }
+  #sosPhoneInput {
+    width: 100%;
+    padding: 12px 14px;
+    margin-bottom: 18px;
+    border-radius: 12px;
+    border: 1px solid var(--panel-border);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 0.95rem;
+  }
   .sos-confirm-actions { display: flex; gap: 10px; }
   .sos-confirm-actions button {
     flex: 1;
@@ -321,7 +332,9 @@
   <div id="sosConfirmModal" class="install-guide" hidden>
     <div class="sos-confirm-card">
       <h2>🆘 Urgence absolue ?</h2>
-      <p>Ça va immédiatement partager ta position et faire sonner/vibrer l'autre en boucle, sans lui demander son accord. À utiliser seulement en cas de vraie urgence.</p>
+      <p>Ça va immédiatement partager ta position, lancer un vrai appel et faire sonner/vibrer l'autre en boucle, sans lui demander son accord. À utiliser seulement en cas de vraie urgence.</p>
+      <label for="sosPhoneInput">Numéro de téléphone de l'autre (pour l'appel automatique)</label>
+      <input type="tel" id="sosPhoneInput" placeholder="+33 6 12 34 56 78" autocomplete="tel">
       <div class="sos-confirm-actions">
         <button id="sosConfirmCancel">Annuler</button>
         <button id="sosConfirmYes">Oui, envoyer</button>
@@ -591,13 +604,17 @@
     }
   });
 
-  // --- Bouton SOS : urgence absolue, confirmation puis position + sonnerie instantanées ---
+  // --- Bouton SOS : urgence absolue, confirmation puis appel + position + sonnerie instantanées ---
   var sosConfirmModal = document.getElementById('sosConfirmModal');
   var sosConfirmYes = document.getElementById('sosConfirmYes');
   var sosConfirmCancel = document.getElementById('sosConfirmCancel');
+  var sosPhoneInput = document.getElementById('sosPhoneInput');
 
   sosBtn.addEventListener('click', function() {
     if (!who || !isOnline || isRinging) return;
+    var savedPhone = '';
+    try { savedPhone = localStorage.getItem('sos_phone_' + who) || ''; } catch (e) {}
+    sosPhoneInput.value = savedPhone;
     sosConfirmModal.hidden = false;
   });
 
@@ -607,8 +624,18 @@
     sosConfirmModal.hidden = true;
     if (!who || !isOnline || isRinging) return;
 
+    var phone = sosPhoneInput.value.trim();
+    if (phone) {
+      try { localStorage.setItem('sos_phone_' + who, phone); } catch (e) {}
+    }
+
     sosLocationText = '';
     startRinging('sos');
+
+    if (phone) {
+      var dialNumber = phone.replace(/[^0-9+]/g, '');
+      setTimeout(function() { window.location.href = 'tel:' + dialNumber; }, 300);
+    }
 
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(function(pos) {
