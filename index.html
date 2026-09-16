@@ -177,6 +177,45 @@
   }
   .quick-msgs button:disabled { opacity: 0.5; cursor: default; }
 
+  #sosBtn {
+    margin-top: 22px;
+    width: 92px; height: 92px;
+    border-radius: 50%;
+    border: 2px solid var(--red);
+    background: radial-gradient(circle at 32% 26%, #3a3a3d, #0a0a0b 70%);
+    color: white;
+    font-weight: 800;
+    font-size: 0.95rem;
+    letter-spacing: 0.05em;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.6), 0 0 0 4px rgba(224,32,47,0.15);
+    cursor: pointer;
+  }
+  #sosBtn:active { transform: scale(0.95); }
+  #sosBtn:disabled { opacity: 0.5; cursor: default; }
+
+  .sos-confirm-card {
+    width: 100%; max-width: 420px;
+    background: var(--panel);
+    border: 2px solid var(--red);
+    border-radius: 20px 20px 0 0;
+    padding: 24px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+    text-align: center;
+  }
+  .sos-confirm-card h2 { margin: 0 0 10px; font-size: 1.1rem; }
+  .sos-confirm-card p { margin: 0 0 20px; color: var(--text-dim); font-size: 0.9rem; line-height: 1.5; }
+  .sos-confirm-actions { display: flex; gap: 10px; }
+  .sos-confirm-actions button {
+    flex: 1;
+    padding: 13px;
+    border-radius: 999px;
+    border: none;
+    font-weight: 800;
+    font-size: 0.95rem;
+    cursor: pointer;
+  }
+  #sosConfirmYes { background: var(--red); color: white; }
+  #sosConfirmCancel { background: transparent; border: 1px solid var(--panel-border); color: var(--text-dim); }
+
   .install-btn {
     margin-top: 10px;
     padding: 8px 16px;
@@ -273,8 +312,21 @@
       <button id="msgCall" data-msg="call">📞 Appelle-moi</button>
     </div>
 
+    <button id="sosBtn">SOS</button>
+
     <button id="locReqBtn" class="loc-req-btn">📍 Demander sa position</button>
     <button id="installBtn" class="install-btn" hidden>📲 Installer l'app</button>
+  </div>
+
+  <div id="sosConfirmModal" class="install-guide" hidden>
+    <div class="sos-confirm-card">
+      <h2>🆘 Urgence absolue ?</h2>
+      <p>Ça va immédiatement partager ta position et faire sonner/vibrer l'autre en boucle, sans lui demander son accord. À utiliser seulement en cas de vraie urgence.</p>
+      <div class="sos-confirm-actions">
+        <button id="sosConfirmCancel">Annuler</button>
+        <button id="sosConfirmYes">Oui, envoyer</button>
+      </div>
+    </div>
   </div>
 
   <div id="iosInstallGuide" class="install-guide" hidden>
@@ -335,11 +387,17 @@
   var caption = document.getElementById('caption');
   var subcaption = document.getElementById('subcaption');
 
+  var NAMES = { hugo: 'Hugo', lana: 'Lana' };
+  var sosBtn = document.getElementById('sosBtn');
+
   var REPEAT_EVERY_MS = 4000;
   var MAX_REPEATS = 15; // coupure de sécurité ~1 minute
+  var MAX_REPEATS_SOS = 45; // coupure de sécurité ~3 minutes
   var repeatTimer = null;
   var repeatCount = 0;
   var isRinging = false;
+  var ringMode = 'normal'; // 'normal' | 'sos'
+  var sosLocationText = '';
   var ackSource = null;
 
   var isOnline = navigator.onLine !== false;
@@ -352,6 +410,7 @@
   function refreshUI() {
     if (isRinging) { sendBtn.disabled = false; return; }
     sendBtn.disabled = !who || !isOnline;
+    sosBtn.disabled = !who || !isOnline;
     if (!isOnline) {
       subcaption.textContent = 'Pas de connexion';
     } else if (subcaption.textContent === 'Pas de connexion') {
@@ -382,22 +441,33 @@
   function sendPing() {
     var myTopic = TOPICS[who];
     var targetTopic = who === 'hugo' ? TOPICS.lana : TOPICS.hugo;
-    var name = who === 'hugo' ? 'Hugo' : 'Lana';
+    var name = NAMES[who];
 
     ring.classList.remove('animate');
     void ring.offsetWidth;
     ring.classList.add('animate');
     vibrate(150);
 
+    var title, message, tags;
+    if (ringMode === 'sos') {
+      title = '🆘 URGENCE ABSOLUE de ' + name;
+      message = sosLocationText ? ('Position : ' + sosLocationText) : 'Réponds tout de suite !';
+      tags = ['sos'];
+    } else {
+      title = '🔴 ' + name + ' appuie sur le buzzer';
+      message = 'Réponds-lui !';
+      tags = ['rotating_light'];
+    }
+
     fetch('https://ntfy.sh/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         topic: targetTopic,
-        title: '🔴 ' + name + ' appuie sur le buzzer',
-        message: 'Réponds-lui !',
+        title: title,
+        message: message,
         priority: 5,
-        tags: ['rotating_light'],
+        tags: tags,
         actions: [
           {
             action: 'http',
@@ -459,21 +529,25 @@
     if (ackSource) { try { ackSource.close(); } catch (e) {} ackSource = null; }
   }
 
-  function startRinging() {
+  function startRinging(mode) {
+    ringMode = mode === 'sos' ? 'sos' : 'normal';
     isRinging = true;
     repeatCount = 0;
     whoBtns.hugo.disabled = true;
     whoBtns.lana.disabled = true;
+    sosBtn.disabled = true;
     sendBtn.classList.add('ringing');
     ring.classList.add('pulsing');
     sendBtnLabel.textContent = 'ARRÊTER';
-    caption.textContent = 'Ça sonne en boucle chez l\'autre…';
+    var other = who === 'hugo' ? 'Lana' : 'Hugo';
+    caption.textContent = ringMode === 'sos' ? ('🆘 Urgence envoyée en boucle à ' + other + '…') : 'Ça sonne en boucle chez l\'autre…';
 
     startAckListener();
     sendPing();
+    var maxRepeats = ringMode === 'sos' ? MAX_REPEATS_SOS : MAX_REPEATS;
     repeatTimer = setInterval(function() {
       repeatCount++;
-      if (repeatCount >= MAX_REPEATS) {
+      if (repeatCount >= maxRepeats) {
         stopRinging();
         return;
       }
@@ -501,6 +575,8 @@
     } else {
       caption.textContent = 'Appuie pour faire sonner ' + other;
     }
+    ringMode = 'normal';
+    sosLocationText = '';
     refreshUI();
     setTimeout(function() { if (subcaption.textContent !== 'Pas de connexion') subcaption.textContent = ''; }, 1800);
   }
@@ -511,12 +587,57 @@
       stopRinging();
     } else {
       if (!isOnline) return;
-      startRinging();
+      startRinging('normal');
+    }
+  });
+
+  // --- Bouton SOS : urgence absolue, confirmation puis position + sonnerie instantanées ---
+  var sosConfirmModal = document.getElementById('sosConfirmModal');
+  var sosConfirmYes = document.getElementById('sosConfirmYes');
+  var sosConfirmCancel = document.getElementById('sosConfirmCancel');
+
+  sosBtn.addEventListener('click', function() {
+    if (!who || !isOnline || isRinging) return;
+    sosConfirmModal.hidden = false;
+  });
+
+  sosConfirmCancel.addEventListener('click', function() { sosConfirmModal.hidden = true; });
+
+  sosConfirmYes.addEventListener('click', function() {
+    sosConfirmModal.hidden = true;
+    if (!who || !isOnline || isRinging) return;
+
+    sosLocationText = '';
+    startRinging('sos');
+
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(function(pos) {
+        var lat = pos.coords.latitude.toFixed(5);
+        var lng = pos.coords.longitude.toFixed(5);
+        var mapsUrl = 'https://www.google.com/maps?q=' + lat + ',' + lng;
+        sosLocationText = mapsUrl;
+
+        if (ringMode === 'sos' && isRinging) {
+          var targetTopic = who === 'hugo' ? TOPICS.lana : TOPICS.hugo;
+          fetch('https://ntfy.sh/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              topic: targetTopic,
+              title: '📍 Position de ' + NAMES[who] + ' (urgence)',
+              message: mapsUrl,
+              tags: ['round_pushpin'],
+              actions: [{ action: 'view', label: 'Voir sur la carte', url: mapsUrl, clear: true }]
+            })
+          }).catch(function() {});
+        }
+      }, function() {
+        // position indisponible : la sonnerie continue quand même sans lien de position
+      }, { enableHighAccuracy: true, timeout: 8000 });
     }
   });
 
   // --- Partage de position (demande explicite, jamais automatique) ---
-  var NAMES = { hugo: 'Hugo', lana: 'Lana' };
   var locReqBtn = document.getElementById('locReqBtn');
   var locBanner = document.getElementById('locBanner');
   var locBannerText = document.getElementById('locBannerText');
