@@ -289,6 +289,20 @@
     </div>
   </div>
 
+  <div id="wrongBrowserGuide" class="install-guide" hidden>
+    <div class="install-guide-card">
+      <h2>Ouvre ce lien dans Safari</h2>
+      <ol>
+        <li>Sur iPhone, <strong>seul Safari</strong> peut installer une app sur l'écran d'accueil (Chrome et l'app Google ne peuvent pas, même si ça y ressemble)</li>
+        <li>Appuie sur "Copier le lien" ci-dessous</li>
+        <li>Ouvre l'app <strong>Safari</strong>, colle le lien dans la barre d'adresse et appuie sur "Aller"</li>
+        <li>Une fois sur la page dans Safari, réessaie le bouton d'installation</li>
+      </ol>
+      <button id="copyLinkBtn" style="margin-bottom:10px;">Copier le lien</button>
+      <button id="wrongBrowserGuideClose" style="background:transparent;border:1px solid var(--panel-border);color:var(--text-dim);">Fermer</button>
+    </div>
+  </div>
+
   <div class="bottom">
     <details>
       <summary>Configuration (à faire une fois)</summary>
@@ -659,6 +673,10 @@
   function isIOS() {
     return /iphone|ipad|ipod/i.test(navigator.userAgent);
   }
+  function isIOSSafari() {
+    var ua = navigator.userAgent;
+    return isIOS() && /safari/i.test(ua) && !/crios|fxios|gsa|edgios|opios|opt\/|mercury|duckduckgo/i.test(ua);
+  }
 
   if (!isStandalone()) {
     if (isIOS()) {
@@ -671,7 +689,44 @@
     });
   }
 
+  var wrongBrowserGuide = document.getElementById('wrongBrowserGuide');
+  var wrongBrowserClose = document.getElementById('wrongBrowserGuideClose');
+  var copyLinkBtn = document.getElementById('copyLinkBtn');
+
+  copyLinkBtn.addEventListener('click', function() {
+    var url = selfUrl();
+    var done = function() {
+      copyLinkBtn.textContent = 'Lien copié ✓';
+      setTimeout(function() { copyLinkBtn.textContent = 'Copier le lien'; }, 2000);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(done).catch(function() { fallbackCopy(url, done); });
+    } else {
+      fallbackCopy(url, done);
+    }
+  });
+
+  function fallbackCopy(text, done) {
+    try {
+      var input = document.createElement('input');
+      input.value = text;
+      input.style.position = 'fixed';
+      input.style.opacity = '0';
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+      done();
+    } catch (e) {}
+  }
+
+  wrongBrowserClose.addEventListener('click', function() { wrongBrowserGuide.hidden = true; });
+
   installBtn.addEventListener('click', function() {
+    if (isIOS() && !isIOSSafari()) {
+      wrongBrowserGuide.hidden = false;
+      return;
+    }
     if (deferredInstallPrompt) {
       deferredInstallPrompt.prompt();
       deferredInstallPrompt.userChoice.finally(function() {
